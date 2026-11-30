@@ -13,9 +13,7 @@ OUTPUT_DIR = Path("traditional") / "outputs" / "preprocessed_images"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp"}
 
 
-def apply_clahe(
-    image: np.ndarray, tile_grid_size: tuple[int, int] = (8, 8)
-) -> np.ndarray:
+def apply_clahe(image: np.ndarray, tile_grid_size: tuple[int, int] = (8, 8)) -> np.ndarray:
     """Apply CLAHE to grayscale or the value channel of an HSV image."""
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=tile_grid_size)
     if image.ndim == 2:
@@ -28,9 +26,7 @@ def apply_clahe(
     return hsv_image
 
 
-def apply_gaussian_smoothing(
-    image: np.ndarray, kernel_size: tuple[int, int] = (5, 5), sigma: float = 0
-) -> np.ndarray:
+def apply_gaussian_smoothing(image: np.ndarray, kernel_size: tuple[int, int] = (5, 5), sigma: float = 0) -> np.ndarray:
     """Blur grayscale or the value channel of an HSV image."""
     if image.ndim == 2:
         return cv2.GaussianBlur(image, kernel_size, sigmaX=sigma)
@@ -38,21 +34,16 @@ def apply_gaussian_smoothing(
         raise ValueError("Expected a grayscale or 3-channel HSV image.")
 
     smoothed_image = image.copy()
-    smoothed_image[:, :, 2] = cv2.GaussianBlur(
-        image[:, :, 2], kernel_size, sigmaX=sigma
-    )
+    smoothed_image[:, :, 2] = cv2.GaussianBlur(image[:, :, 2], kernel_size, sigmaX=sigma)
     return smoothed_image
 
 
-def resize_image(
-    image: np.ndarray, target_size: tuple[int, int] = DEFAULT_IMAGE_SIZE
-) -> np.ndarray:
+def resize_image(image: np.ndarray, target_size: tuple[int, int] = DEFAULT_IMAGE_SIZE) -> np.ndarray:
     """Resize to (width, height)."""
     if image.ndim not in (2, 3) or image.size == 0:
         raise ValueError("Expected a non-empty grayscale or color image.")
     if len(target_size) != 2 or any(
-        not isinstance(size, int) or size <= 0 for size in target_size
-    ):
+        not isinstance(size, int) or size <= 0 for size in target_size):
         raise ValueError("target_size must contain two positive integers.")
 
     width, height = image.shape[1], image.shape[0]
@@ -64,6 +55,18 @@ def resize_image(
     interpolation = cv2.INTER_AREA if shrinking else cv2.INTER_CUBIC
     return cv2.resize(image, target_size, interpolation=interpolation)
 
+def canny_with_gaussian(image: np.ndarray) -> np.ndarray:
+    """Detect edges in the image with Gaussian"""
+    if image.ndim != 3 or image.shape[2] != 3:
+        raise ValueError("Expected a 3-channel BGR image.")
+
+    resized_image = resize_image(image)
+    hsv_image = cv2.cvtColor(resized_image, cv2.COLOR_BGR2HSV)
+    hsv_image = apply_clahe(hsv_image, tile_grid_size=(2, 2))
+    hsv_image = apply_gaussian_smoothing(hsv_image, kernel_size=(3, 3), sigma=0.8)
+    value = hsv_image[:, :, 2]
+    return cv2.Canny(value, threshold1=25, threshold2=75, L2gradient=True)
+
 
 def extract_canny_edges(image: np.ndarray) -> np.ndarray:
     """Detect edges in the CLAHE-enhanced HSV value channel."""
@@ -73,9 +76,6 @@ def extract_canny_edges(image: np.ndarray) -> np.ndarray:
     resized_image = resize_image(image)
     hsv_image = cv2.cvtColor(resized_image, cv2.COLOR_BGR2HSV)
     hsv_image = apply_clahe(hsv_image, tile_grid_size=(2, 2))
-    hsv_image = apply_gaussian_smoothing(
-        hsv_image, kernel_size=(3, 3), sigma=0.8
-    )
     value = hsv_image[:, :, 2]
     return cv2.Canny(value, threshold1=25, threshold2=75, L2gradient=True)
 
@@ -96,14 +96,15 @@ def extract_canny_edges(image: np.ndarray) -> np.ndarray:
     Gets a sorta funky image from the clean_dataset and processes it, outputting the preprocessed image, and puts it
     in the directory traditional/outputs/preprocessed_images.  """
 
-def preprocess_image(image: np.ndarray) -> np.ndarray:
-    """Return a 32x32 Canny edge map."""
-    return extract_canny_edges(image)
+def preprocess_image(image: np.ndarray, smooth: bool = False) -> np.ndarray:
+    """Return a 32x32 Canny edge map, optionally smoothed before edge detection."""
+    if smooth:
+        return canny_with_gaussian(image)
+    else:
+        return extract_canny_edges(image)
 
 
-def extract_hsv_histogram(
-    image: np.ndarray, bins: tuple[int, int, int] = (8, 8, 8)
-) -> np.ndarray:
+def extract_hsv_histogram(image: np.ndarray, bins: tuple[int, int, int] = (8, 8, 8)) -> np.ndarray:
     """Return a flattened, normalized 3D HSV histogram."""
     if image.ndim != 3 or image.shape[2] != 3:
         raise ValueError("Expected a 3-channel BGR image.")
@@ -121,24 +122,39 @@ def extract_hsv_histogram(
     return cv2.normalize(histogram, None, norm_type=cv2.NORM_L1).flatten()
 
 
-def save_preprocessing_comparison(image: np.ndarray, output_path: Path) -> None:
-    """Save the four processing stages in a single row."""
+def save_preprocessing_comparison(image: np.ndarray, output_path: Path, smooth: bool = False) -> None:
+    """Save the processing stages in a single row."""
     if image.ndim != 3 or image.shape[2] != 3:
         raise ValueError("Expected a 3-channel BGR image.")
 
     hsv_image = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     clahe_image = apply_clahe(hsv_image)
-    smoothed_image = apply_gaussian_smoothing(clahe_image)
-    stages = [
-        ("Original", image),
-        ("CLAHE", cv2.cvtColor(clahe_image, cv2.COLOR_HSV2BGR)),
-        ("CLAHE + Gaussian smoothing", cv2.cvtColor(smoothed_image, cv2.COLOR_HSV2BGR)),
-        ("Canny edge map", extract_canny_edges(image)),
+
+    if smooth:
+        smoothed_image = apply_gaussian_smoothing(clahe_image)
+        stages = [
+            ("Original", image),
+            ("CLAHE", cv2.cvtColor(clahe_image, cv2.COLOR_HSV2BGR)),
+            (
+                "CLAHE + Gaussian smoothing",
+                cv2.cvtColor(smoothed_image, cv2.COLOR_HSV2BGR),
+            ),
+            ("Canny edge map", extract_canny_edges(image)),
+        ]
+    else:
+        stages = [
+            ("Original", image),
+            ("CLAHE", cv2.cvtColor(clahe_image, cv2.COLOR_HSV2BGR)),
+            ("Canny edge map", extract_canny_edges(image)),
+        ]
+    comparison_size = (256, 256)
+    panels = [
+        (title, resize_image(panel, target_size=comparison_size))
+        for title, panel in stages
     ]
-    panels = [(title, resize_image(panel)) for title, panel in stages]
 
     font = cv2.FONT_HERSHEY_SIMPLEX
-    font_scale = 0.45
+    font_scale = 0.55
     thickness = 1
     title_sizes = [
         cv2.getTextSize(title, font, font_scale, thickness)[0]
@@ -153,7 +169,11 @@ def save_preprocessing_comparison(image: np.ndarray, output_path: Path) -> None:
     title_height = max(size[1] for size in title_sizes) + padding
     row_height = title_height + image_height + padding
     canvas = np.full(
-        (row_height + 2 * gap, 4 * column_width + 5 * gap, 3),
+        (
+            row_height + 2 * gap,
+            len(panels) * column_width + (len(panels) + 1) * gap,
+            3,
+        ),
         255,
         dtype=np.uint8,
     )
@@ -210,7 +230,7 @@ def preprocess_dataset(dataset_dir: Path, output_dir: Path) -> None:
 
         output_path = output_dir / "images" / image_path.relative_to(images_dir)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        if not cv2.imwrite(str(output_path), preprocess_image(image)):
+        if not cv2.imwrite(str(output_path), preprocess_image(image, smooth=False)):
             raise OSError(f"Could not write image: {output_path}")
         if index % 1000 == 0 or index == len(image_paths):
             print(f"Processed {index}/{len(image_paths)} images")
@@ -260,7 +280,7 @@ def main() -> None:
     if image is None:
         parser.error(f"Could not read input image: {args.input}")
 
-    processed_image = preprocess_image(image)
+    processed_image = preprocess_image(image, smooth=False)
     output_path = args.output or OUTPUT_DIR / (
         f"{args.input.stem}_preprocessed{args.input.suffix}"
     )
@@ -275,7 +295,10 @@ def main() -> None:
             if args.figure == "auto"
             else Path(args.figure)
         )
-        save_preprocessing_comparison(image, figure_path)
+        save_preprocessing_comparison(image, figure_path, smooth=False) 
+        ''' if you want gaussian smoothing just change this ^ to smooth=true
+            and on lines 233 and 283'''
+        
         print(f"Comparison image saved to: {figure_path}")
 
 
