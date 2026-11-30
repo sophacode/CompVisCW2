@@ -33,7 +33,7 @@ except ImportError:
 def apply_clahe_bgr(img_bgr: np.ndarray) -> np.ndarray:
     """Apply Soph's HSV-V CLAHE and convert back to 3-channel BGR."""
     hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
-    hsv_clahe = apply_clahe(hsv)
+    hsv_clahe = apply_clahe(hsv, tile_grid_size=(2,2))
     return cv2.cvtColor(hsv_clahe, cv2.COLOR_HSV2BGR)
 
 
@@ -111,7 +111,7 @@ def extract_features_batch(
 
         # Hook 2: Soph's 3D HSV colour histogram (8x8x8 = 512 features)
         if use_hsv:
-            parts.append(extract_hsv_histogram(processed_img))
+            parts.append(extract_hsv_histogram(processed_img,bins=(6,3,3)))
 
         feature_list.append(np.concatenate(parts))
 
@@ -130,8 +130,9 @@ def build_pipeline(model_type: str = "linear_svc") -> Pipeline:
     if model_type == "linear_svc":
         classifier = LinearSVC(
             random_state=42,
+            dual=False,
+            tol=1e-3,
             max_iter=2000,
-            dual="auto",
         )
     elif model_type == "random_forest":
         classifier = RandomForestClassifier(
@@ -158,15 +159,12 @@ def train(
     X_train_imgs: list[np.ndarray] | np.ndarray,
     y_train: np.ndarray,
     model_type: str = "linear_svc",
-    use_preprocessing: bool = False,
+    use_preprocessing: bool = True,
     use_hog: bool = True,
-    use_lbp: bool = False,
-    use_hsv: bool = False,
+    use_lbp: bool = True,
+    use_hsv: bool = True,
 ) -> Pipeline:
-    """
-    Extract features from training images, fit the classical pipeline,
-    and return the trained model object.
-    """
+    """Fit the winning CLAHE (2x2) + HOG + LBP + HSV pipeline and return it."""
     X_train_feats = extract_features_batch(
         X_train_imgs,
         use_preprocessing=use_preprocessing,
@@ -179,18 +177,15 @@ def train(
     return model
 
 
-def classify(
+def predict(
     model: Pipeline,
     X_test_imgs: list[np.ndarray] | np.ndarray,
-    use_preprocessing: bool = False,
+    use_preprocessing: bool = True,
     use_hog: bool = True,
-    use_lbp: bool = False,
-    use_hsv: bool = False,
+    use_lbp: bool = True,
+    use_hsv: bool = True,
 ) -> np.ndarray:
-    """
-    Extract features from unseen test images using the same settings as
-    training, and return predicted ClassIds.
-    """
+    """Run inference on unseen test images and return 1D array of predicted ClassIds."""
     X_test_feats = extract_features_batch(
         X_test_imgs,
         use_preprocessing=use_preprocessing,
@@ -264,11 +259,7 @@ if __name__ == "__main__":
     )
 
     ablation_configs = [
-        ("hsv_only",          {"use_preprocessing": False, "use_hog": False, "use_lbp": False, "use_hsv": True}),
-        ("hog_plus_hsv",      {"use_preprocessing": False, "use_hog": True,  "use_lbp": False, "use_hsv": True}),
-        ("hog_lbp_hsv",       {"use_preprocessing": False, "use_hog": True,  "use_lbp": True,  "use_hsv": True}),
-        ("clahe_hog_lbp_hsv", {"use_preprocessing": True,  "use_hog": True,  "use_lbp": True,  "use_hsv": True}),
-        ("clahe_hog_only",    {"use_preprocessing": True,  "use_hog": True,  "use_lbp": False, "use_hsv": False}),
+        ("clahe_hog", {"use_preprocessing": True, "use_hog": True, "use_lbp": False, "use_hsv": False}),
     ]
 
     for exp_name, flags in ablation_configs:
@@ -279,7 +270,7 @@ if __name__ == "__main__":
             model_type="linear_svc",
             **flags,
         )
-        y_pred = classify(
+        y_pred = predict(
             fitted_model,
             X_test_imgs,
             **flags,
