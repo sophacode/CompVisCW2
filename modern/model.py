@@ -4,8 +4,11 @@
 
 import copy
 import torch
-import CustomCNN from modern.models.custom_cnn
+import torch.nn as nn #needed for nn.CrossEntropyLoss() line 34
+# import CustomCNN from modern.models.custom_cnn - wrong way round
+from modern.models.custom_cnn import CustomCNN
 from torch.utils.data import DataLoader, TensorDataset, random_split
+
 
 # Sets device to GPU if available, otherwise uses CPU
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
