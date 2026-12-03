@@ -2,6 +2,8 @@ venv
 archive.zip
 clean_dataset
 raw_dataset
+model_weights.pt
 
 .png
 .zip
+__pycache__

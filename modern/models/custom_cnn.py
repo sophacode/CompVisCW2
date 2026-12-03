@@ -46,9 +46,9 @@ class CustomCNN(nn.Module):
             nn.Linear(128, classes)
         )
 
-        # Define the forward pass of the model, essentially just the order of the layers we made
-        def forward(self, x):
-            x = self.stage1(x)
-            x = self.stage2(x)
-            x = self.stage3(x)
-            return self.classifier(x)
+    # Define the forward pass of the model, essentially just the order of the layers we made
+    def forward(self, x):
+        x = self.stage1(x)
+        x = self.stage2(x)
+        x = self.stage3(x)
+        return self.classifier(x)
