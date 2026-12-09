@@ -1,5 +1,5 @@
 """
-traditional/joe.py
+traditional/trad_pipeline.py
 
 Traditional Computer Vision pipeline for GTSRB Traffic Sign Classification.
 Handles HOG and Spatial LBP feature extraction, integration with Soph's CLAHE
